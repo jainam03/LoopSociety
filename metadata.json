@@ -1,0 +1,6 @@
+{
+  "name": "LoopSociety",
+  "description": "From reporting an issue to getting it resolved — a Verified Resolution Loop platform for Indian residential housing societies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
