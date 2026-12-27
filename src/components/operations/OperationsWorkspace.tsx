@@ -287,7 +287,7 @@ export function OperationsWorkspace({
                   Verify visitor pass code
                 </h2>
                 <p className="text-xs text-[#6E7B76] mt-0.5">
-                  Enter the pass code shown on the resident’s QR screen or simulate scanning one below.
+                  Supporting module (simulated code lookup — no live camera scanning). Enter the pass code shown on the resident’s QR screen or select a sample pass below.
                 </p>
               </div>
             </div>

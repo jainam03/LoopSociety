@@ -8,8 +8,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import type { Issue, UserProfile, VisitorPass } from '../../types/domain';
-import { formatDateTime, formatInr, formatShortDate, isVisitorPassExpired } from '../../services/intelligence';
+import type { Incident, Issue, UserProfile, VisitorPass } from '../../types/domain';
+import {
+  formatDateTime,
+  formatShortDate,
+  getLatestIssueUpdate,
+  getSlaState,
+  isVisitorPassExpired,
+} from '../../services/intelligence';
 import { EvidenceImage, PriorityText, SlaText, StatusText } from '../ui/StatusDisplay';
 import { Modal } from '../ui/Modal';
 
@@ -20,6 +26,7 @@ export function ResidentWorkspace({
   onTabChange,
   resident,
   issues,
+  incidents,
   visitorPasses,
   onSelectIssue,
   onOpenReportModal,
@@ -30,6 +37,7 @@ export function ResidentWorkspace({
   onTabChange: (tab: ResidentTab) => void;
   resident: UserProfile;
   issues: Issue[];
+  incidents: Incident[];
   visitorPasses: VisitorPass[];
   onSelectIssue: (id: string) => void;
   onOpenReportModal: () => void;
@@ -107,6 +115,12 @@ export function ResidentWorkspace({
     () => visitorPasses.filter((p) => p.flat === resident.flat || p.hostResidentName === resident.name),
     [visitorPasses, resident]
   );
+
+  const incidentByCode = useMemo(() => {
+    const map = new Map<string, Incident>();
+    incidents.forEach((inc) => map.set(inc.incidentCode, inc));
+    return map;
+  }, [incidents]);
 
   const copyCode = async (code: string) => {
     try {
@@ -312,72 +326,101 @@ export function ResidentWorkspace({
                 </button>
               </div>
             ) : (
-              displayedIssues.map((issue) => (
-                <button
-                  key={issue.id}
-                  type="button"
-                  onClick={() => onSelectIssue(issue.id)}
-                  className="w-full text-left px-4 sm:px-5 py-4 hover:bg-[#F6F8F7] transition-colors flex flex-col sm:flex-row sm:items-center gap-4"
-                >
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                      <span className="font-mono text-[#6E7B76] tabular-nums">
-                        {issue.ticketNumber}
-                      </span>
-                      <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
-                      <StatusText status={issue.status} />
-                      <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
-                      <PriorityText priority={issue.priority} />
-                    </div>
-                    <h3 className="text-sm font-semibold text-[#141C19] leading-snug">
-                      {issue.title}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#6E7B76]">
-                      <span>{issue.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {issue.wing}, {issue.flat}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {issue.assignedToName ? `Assigned: ${issue.assignedToName}` : 'Awaiting assignment'}
-                      </span>
-                      {issue.estimatedCostInr ? (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">
-                            {formatInr(issue.estimatedCostInr)}
-                          </span>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
+              displayedIssues.map((issue) => {
+                const latest = getLatestIssueUpdate(issue);
+                const sla = getSlaState(issue);
+                const sharedIncident = issue.incidentId
+                  ? incidentByCode.get(issue.incidentId)
+                  : undefined;
+                const nextStepLabel =
+                  issue.status === 'AWAITING_VERIFICATION'
+                    ? 'Action needed: confirm fix or reopen'
+                    : issue.status === 'VERIFIED_CLOSED'
+                      ? 'Closed with resident confirmation'
+                      : issue.status === 'REPORTED' || issue.status === 'TRIAGED'
+                        ? 'Awaiting committee staff assignment'
+                        : issue.assignedToName
+                          ? `Being addressed by ${issue.assignedToName}`
+                          : 'Scheduled for review';
 
-                  <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                    {issue.evidence[0] && (
-                      <EvidenceImage
-                        src={issue.evidence[0].url}
-                        alt={issue.evidence[0].caption}
-                        className="w-16 h-12 rounded border border-[#E2E8E5] hidden sm:block"
-                      />
-                    )}
-                    <div className="text-right space-y-0.5">
-                      <SlaText issue={issue} />
-                      <div className="text-[11px] text-[#6E7B76] font-mono tabular-nums">
-                        Updated {formatShortDate(issue.updatedAt)}
+                return (
+                  <button
+                    key={issue.id}
+                    type="button"
+                    onClick={() => onSelectIssue(issue.id)}
+                    className="w-full text-left px-4 sm:px-5 py-4 hover:bg-[#F6F8F7] transition-colors flex flex-col sm:flex-row sm:items-start gap-4"
+                  >
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                        <span className="font-mono text-[#6E7B76] tabular-nums">
+                          {issue.ticketNumber}
+                        </span>
+                        <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
+                        <StatusText status={issue.status} />
+                        <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
+                        <PriorityText priority={issue.priority} />
+                        {sharedIncident && (
+                          <>
+                            <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
+                            <span className="text-[#0F5C4D] font-medium">
+                              Shared response ({sharedIncident.incidentCode})
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-semibold text-[#141C19] leading-snug">
+                        {issue.title}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#6E7B76]">
+                        <span>{issue.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {issue.wing}, {issue.flat}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className={issue.status === 'AWAITING_VERIFICATION' ? 'text-[#B45309] font-medium' : 'text-[#4A5752]'}>
+                          {nextStepLabel}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[#4A5752] pt-0.5 truncate">
+                        <span className="text-[#6E7B76]">Latest update:</span>{' '}
+                        {latest.text}
                       </div>
                     </div>
-                  </div>
-                </button>
-              ))
+
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                      {issue.evidence[0] && (
+                        <EvidenceImage
+                          src={issue.evidence[0].url}
+                          alt={issue.evidence[0].caption}
+                          className="w-16 h-12 rounded border border-[#E2E8E5] hidden sm:block"
+                        />
+                      )}
+                      <div className="text-right space-y-0.5">
+                        <SlaText issue={issue} />
+                        <div className="text-[11px] text-[#6E7B76] font-mono tabular-nums">
+                          {sla === 'closed'
+                            ? `Closed ${formatShortDate(issue.verifiedClosedAt || issue.updatedAt)}`
+                            : `Target ${formatShortDate(issue.targetDate)}`}
+                        </div>
+                        {issue.status === 'AWAITING_VERIFICATION' && (
+                          <div className="text-[11px] font-semibold text-[#B45309] pt-0.5">
+                            Verify or reopen →
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </div>
         </>
       ) : (
-        /* Secondary Module: Visitor Pass Demonstration */
+        /* Supporting Module: Visitor Pass Demonstration */
         <div className="space-y-4">
           <p className="text-xs text-[#4A5752] max-w-2xl">
-            Generate a temporary entry pass with a unique QR code for guests, deliveries, or maintenance vendors visiting {resident.flat}. Security personnel can verify this pass in the Operations workspace.
+            <strong className="text-[#141C19]">Supporting module:</strong> generate a temporary entry pass with a unique QR code for guests, deliveries, or maintenance vendors visiting {resident.flat}. Security personnel can verify this pass in the simulated gate check view.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

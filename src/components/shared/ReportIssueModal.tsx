@@ -3,6 +3,8 @@ import { AlertTriangle, Camera, Check, Compass, Upload } from 'lucide-react';
 import {
   ALL_CATEGORIES,
   ALL_WINGS,
+  SLA_LABELS_BY_PRIORITY,
+  STATUS_LABELS,
   type Issue,
   type IssueCategory,
   type IssuePriority,
@@ -219,7 +221,10 @@ export function ReportIssueModal({
                     <span className="font-mono text-[#6E7B76] tabular-nums">{match.ticketNumber}</span>
                     <span className="mx-1.5 text-[#CBD5D0]">·</span>
                     <span className="font-medium text-[#141C19]">{match.title}</span>
-                    <div className="text-[11px] text-[#6E7B76]">{reason}</div>
+                    <div className="text-[11px] text-[#6E7B76]">
+                      Status: <strong className="text-[#141C19]">{STATUS_LABELS[match.status]}</strong>
+                      {match.assignedToName ? ` · Assigned to ${match.assignedToName}` : ' · Awaiting assignment'} · {reason}
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -261,10 +266,10 @@ export function ReportIssueModal({
               onChange={(e) => setPriority(e.target.value as IssuePriority)}
               className="w-full px-3 py-2 text-sm bg-white border border-[#CBD5D0] rounded-md text-[#141C19]"
             >
-              <option value="LOW">Low — can wait 3–5 days</option>
-              <option value="MEDIUM">Medium — standard attention</option>
-              <option value="HIGH">High — affects daily living</option>
-              <option value="CRITICAL">Critical — safety / emergency</option>
+              <option value="LOW">Low — {SLA_LABELS_BY_PRIORITY.LOW}</option>
+              <option value="MEDIUM">Medium — {SLA_LABELS_BY_PRIORITY.MEDIUM}</option>
+              <option value="HIGH">High — {SLA_LABELS_BY_PRIORITY.HIGH}</option>
+              <option value="CRITICAL">Critical — {SLA_LABELS_BY_PRIORITY.CRITICAL}</option>
             </select>
           </label>
           <label className="space-y-1">

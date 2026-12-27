@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Send,
   Users,
+  X,
 } from 'lucide-react';
 import { OPERATIONS_STAFF } from '../../data/seedData';
 import type {
@@ -25,21 +26,33 @@ import { PriorityText, StatusText } from '../ui/StatusDisplay';
 
 export function IncidentsPanel({
   suggestions,
+  dismissedCount = 0,
   incidents,
   issues,
   onApproveSuggestion,
+  onDismissSuggestion,
+  onRestoreDismissed,
   onUpdateIncident,
   onPostIncidentUpdate,
   onSelectIssue,
   onGoToIntake,
 }: {
   suggestions: IncidentSuggestion[];
+  dismissedCount?: number;
   incidents: Incident[];
   issues: Issue[];
   onApproveSuggestion: (
     suggestion: IncidentSuggestion,
-    config: { title: string; assignedToId: string; slaDays: number; note: string }
+    config: {
+      title: string;
+      assignedToId: string;
+      slaDays: number;
+      note: string;
+      selectedIssueIds: string[];
+    }
   ) => void;
+  onDismissSuggestion: (suggestionId: string) => void;
+  onRestoreDismissed: () => void;
   onUpdateIncident: (
     incidentId: string,
     updates: { status?: IncidentStatus; assignedToId?: string }
@@ -53,6 +66,7 @@ export function IncidentsPanel({
   const [approveStaffId, setApproveStaffId] = useState('staff-mahesh');
   const [approveSlaDays, setApproveSlaDays] = useState(2);
   const [approveNote, setApproveNote] = useState('');
+  const [selectedIdsForMerge, setSelectedIdsForMerge] = useState<string[]>([]);
 
   const [expandedIncidentId, setExpandedIncidentId] = useState<string | null>(null);
   const [updateDrafts, setUpdateDrafts] = useState<Record<string, string>>({});
@@ -64,8 +78,15 @@ export function IncidentsPanel({
     setApproveTitle(sug.suggestedTitle);
     setApproveStaffId(sug.suggestedAssigneeId);
     setApproveSlaDays(2);
+    setSelectedIdsForMerge(sug.linkedIssues.map((i) => i.id));
     setApproveNote(
       `Approved grouping of ${sug.linkedIssues.length} related resident reports into one coordinated maintenance response.`
+    );
+  };
+
+  const toggleIssueSelection = (issueId: string) => {
+    setSelectedIdsForMerge((prev) =>
+      prev.includes(issueId) ? prev.filter((id) => id !== issueId) : [...prev, issueId]
     );
   };
 
@@ -123,14 +144,25 @@ export function IncidentsPanel({
               Related reports are never merged silently. Committee approval creates one coordinated incident while preserving every original resident ticket.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onGoToIntake}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0F5C4D] bg-[#E7F1EE] hover:bg-[#D5E7E2] rounded-md whitespace-nowrap"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            WhatsApp Intake Simulator
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {dismissedCount > 0 && (
+              <button
+                type="button"
+                onClick={onRestoreDismissed}
+                className="px-3 py-1.5 text-xs font-medium text-[#4A5752] bg-white border border-[#E2E8E5] hover:bg-[#F6F8F7] rounded-md whitespace-nowrap"
+              >
+                Restore dismissed ({dismissedCount})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onGoToIntake}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0F5C4D] bg-[#E7F1EE] hover:bg-[#D5E7E2] rounded-md whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              WhatsApp Intake Simulator
+            </button>
+          </div>
         </div>
 
         {suggestions.length === 0 ? (
@@ -167,19 +199,29 @@ export function IncidentsPanel({
                       <span className="font-mono font-medium text-[#141C19]">
                         {sug.affectedFlats.join(', ')}
                       </span>{' '}
-                      · Est. consolidated cost:{' '}
+                      · Est. consolidated cost (secondary):{' '}
                       <span className="font-mono tabular-nums text-[#141C19]">
                         {formatInr(sug.estimatedCostInr)}
                       </span>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openApprovalModal(sug)}
-                    className="px-4 py-2 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0A463A] rounded-md transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Review & approve grouping
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onDismissSuggestion(sug.id)}
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[#78350F] bg-white border border-[#FCD34D] hover:bg-[#FEF3C7] rounded-md transition-colors whitespace-nowrap"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Keep separate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openApprovalModal(sug)}
+                      className="px-4 py-2 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0A463A] rounded-md transition-colors whitespace-nowrap"
+                    >
+                      Review & approve grouping
+                    </button>
+                  </div>
                 </div>
 
                 <ul className="text-xs text-[#78350F] space-y-0.5 pl-4 list-disc">
@@ -190,7 +232,7 @@ export function IncidentsPanel({
 
                 <div className="border-t border-[#FDE68A] pt-3 space-y-1.5">
                   <div className="text-[11px] font-medium text-[#92400E]">
-                    Original reports that will remain linked ({sug.linkedIssues.length}):
+                    Original reports & evidence preserved separately ({sug.linkedIssues.length}):
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
                     {sug.linkedIssues.map((iss) => (
@@ -205,11 +247,15 @@ export function IncidentsPanel({
                             {iss.ticketNumber} · {iss.flat}
                           </span>
                           <span className="text-[10px] text-[#6E7B76]">
-                            {iss.sourceChannel === 'whatsapp_sim' ? 'WhatsApp' : 'Portal'}
+                            {iss.sourceChannel === 'whatsapp_sim' ? 'WhatsApp sim' : 'Portal'}
+                            {iss.evidence.length > 0 ? ` · ${iss.evidence.length} photo${iss.evidence.length === 1 ? '' : 's'}` : ''}
                           </span>
                         </div>
                         <div className="font-medium text-[#141C19] truncate mt-0.5">
                           {iss.sourceRawText || iss.title}
+                        </div>
+                        <div className="text-[10px] text-[#92400E] mt-0.5 truncate">
+                          {sug.perIssueMatchNote[iss.id] || iss.locationDetail}
                         </div>
                       </button>
                     ))}
@@ -368,7 +414,8 @@ export function IncidentsPanel({
                                 </span>{' '}
                                 · {iss.reporterName} ({iss.flat}) ·{' '}
                                 <span className="text-[#0F5C4D]">
-                                  {iss.sourceChannel === 'whatsapp_sim' ? 'WhatsApp' : 'Portal'}
+                                  {iss.sourceChannel === 'whatsapp_sim' ? 'WhatsApp sim' : 'Portal'}
+                                  {iss.evidence.length > 0 ? ` · ${iss.evidence.length} photo${iss.evidence.length === 1 ? '' : 's'}` : ''}
                                 </span>
                               </div>
                               <p className="text-[#4A5752]">
@@ -447,11 +494,13 @@ export function IncidentsPanel({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (selectedIdsForMerge.length < 2) return;
               onApproveSuggestion(approving, {
                 title: approveTitle.trim() || approving.suggestedTitle,
                 assignedToId: approveStaffId,
                 slaDays: approveSlaDays,
                 note: approveNote.trim(),
+                selectedIssueIds: selectedIdsForMerge,
               });
               setApproving(null);
             }}
@@ -467,6 +516,46 @@ export function IncidentsPanel({
                 className="w-full px-3 py-2 text-sm border border-[#CBD5D0] rounded-md"
               />
             </label>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-[#141C19]">
+                  Review & select related reports ({selectedIdsForMerge.length} of {approving.linkedIssues.length} selected)
+                </span>
+                <span className="text-[11px] text-[#6E7B76]">Min. 2 required</span>
+              </div>
+              <div className="max-h-48 overflow-y-auto divide-y divide-[#E2E8E5] border border-[#E2E8E5] rounded-md bg-[#F6F8F7]">
+                {approving.linkedIssues.map((iss) => {
+                  const checked = selectedIdsForMerge.includes(iss.id);
+                  return (
+                    <label
+                      key={iss.id}
+                      className="flex items-start gap-2.5 px-3 py-2.5 cursor-pointer hover:bg-white transition-colors"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleIssueSelection(iss.id)}
+                        className="mt-0.5 rounded border-[#CBD5D0] text-[#0F5C4D] focus:ring-[#0F5C4D]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium text-[#141C19]">
+                          <span className="font-mono text-[#6E7B76]">{iss.ticketNumber}</span> · {iss.flat} · {iss.reporterName}
+                        </div>
+                        <div className="text-[#4A5752] truncate">
+                          {iss.sourceRawText || iss.title}
+                        </div>
+                        <div className="text-[10px] text-[#6E7B76]">
+                          {approving.perIssueMatchNote[iss.id] || iss.locationDetail}
+                          {iss.evidence.length > 0 ? ` · ${iss.evidence.length} photo${iss.evidence.length === 1 ? '' : 's'} preserved` : ''}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className="font-medium text-[#141C19]">Assign single response team</span>
@@ -504,7 +593,7 @@ export function IncidentsPanel({
               />
             </label>
             <p className="text-[11px] text-[#6E7B76]">
-              All {approving.linkedIssues.length} original tickets ({approving.linkedIssues.map((i) => i.ticketNumber).join(', ')}) remain preserved and linked to this incident.
+              Selected original reports and all attached photos remain preserved separately and linked to this incident. Unchecked tickets stay independent.
             </p>
             <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8E5]">
               <button type="button" onClick={() => setApproving(null)} className="px-3 py-2 text-[#4A5752]">
@@ -512,9 +601,10 @@ export function IncidentsPanel({
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 font-medium text-white bg-[#0F5C4D] hover:bg-[#0A463A] rounded-md"
+                disabled={selectedIdsForMerge.length < 2}
+                className="px-4 py-2 font-medium text-white bg-[#0F5C4D] hover:bg-[#0A463A] disabled:opacity-40 rounded-md"
               >
-                Approve & assign incident
+                Approve & assign ({selectedIdsForMerge.length})
               </button>
             </div>
           </form>

@@ -175,10 +175,12 @@ export interface IncidentSuggestion {
   priority: IssuePriority;
   wing: WingName;
   zoneLabel: string;
+  locationCluster: string;
   affectedFlats: string[];
   linkedIssues: Issue[];
   matchReasons: string[];
-  confidenceLabel: 'High match' | 'Likely related';
+  perIssueMatchNote: Record<string, string>;
+  confidenceLabel: 'High match' | 'Needs review';
   suggestedAssigneeId: string;
   suggestedAssigneeName: string;
   suggestedDepartment: string;
@@ -217,17 +219,34 @@ export interface TriageSuggestion {
   explanation: string;
 }
 
+export interface RecurringHistoryItem {
+  id: string;
+  ticketNumber: string;
+  flat: string;
+  title: string;
+  status: IssueStatus;
+  reopenCount: number;
+  locationDetail: string;
+  closedAt?: string;
+  resolutionNote?: string;
+  rating?: number;
+}
+
 export interface RecurringAlert {
   id: string;
   wing: WingName;
   category: IssueCategory;
+  zoneLabel: string;
   count: number;
   openCount: number;
+  closedCount: number;
+  reopenedCount: number;
   issueIds: string[];
   ticketNumbers: string[];
   summary: string;
   recommendation: string;
   severity: 'HIGH' | 'MEDIUM';
+  history: RecurringHistoryItem[];
 }
 
 export type SlaState = 'overdue' | 'due_soon' | 'on_track' | 'closed';
@@ -247,11 +266,14 @@ export interface StaffMetric {
 
 export interface SocietyInsights {
   totalIssues: number;
+  openIssuesCount: number;
+  highPriorityOpenCount: number;
   awaitingAssignment: number;
   inProgressCount: number;
   awaitingVerification: number;
   adminCompletedTotal: number;
   verifiedClosedCount: number;
+  closedSampleCount: number;
   reopenedIssuesCount: number;
   totalReopenEvents: number;
   overdueCount: number;
@@ -284,6 +306,20 @@ export const PRIORITY_LABELS: Record<IssuePriority, string> = {
   MEDIUM: 'Medium',
   HIGH: 'High',
   CRITICAL: 'Critical',
+};
+
+export const SLA_HOURS_BY_PRIORITY: Record<IssuePriority, number> = {
+  CRITICAL: 24,
+  HIGH: 48,
+  MEDIUM: 96,
+  LOW: 120,
+};
+
+export const SLA_LABELS_BY_PRIORITY: Record<IssuePriority, string> = {
+  CRITICAL: 'Target within 24 hours',
+  HIGH: 'Target within 48 hours',
+  MEDIUM: 'Target within 4 days',
+  LOW: 'Target within 5 days',
 };
 
 export const CORE_LOOP_STEPS: IssueStatus[] = [

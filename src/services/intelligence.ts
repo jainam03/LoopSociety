@@ -2,12 +2,14 @@ import type {
   Issue,
   IssueCategory,
   RecurringAlert,
+  RecurringHistoryItem,
   SlaState,
   SocietyInsights,
   StaffMetric,
   WingName,
 } from '../types/domain';
 import { OPERATIONS_STAFF } from '../data/seedData';
+import { formatLocationClusterLabel, inferLocationCluster } from './incidentIntelligence';
 
 const HOUR_MS = 1000 * 60 * 60;
 const DAY_MS = HOUR_MS * 24;
@@ -58,15 +60,50 @@ export function formatDateTime(iso: string): string {
   });
 }
 
+export function getLatestIssueUpdate(issue: Issue): {
+  text: string;
+  actor: string;
+  timestamp: string;
+} {
+  const latestComment = issue.comments[issue.comments.length - 1];
+  const latestActivity = issue.activities[issue.activities.length - 1];
+
+  if (
+    latestComment &&
+    (!latestActivity ||
+      new Date(latestComment.timestamp).getTime() >=
+        new Date(latestActivity.timestamp).getTime())
+  ) {
+    return {
+      text: latestComment.body,
+      actor: latestComment.authorName,
+      timestamp: latestComment.timestamp,
+    };
+  }
+  if (latestActivity) {
+    return {
+      text: latestActivity.note ? `${latestActivity.action} — ${latestActivity.note}` : latestActivity.action,
+      actor: latestActivity.actorName,
+      timestamp: latestActivity.timestamp,
+    };
+  }
+  return {
+    text: 'Complaint logged and awaiting committee triage.',
+    actor: issue.reporterName,
+    timestamp: issue.createdAt,
+  };
+}
+
 /**
  * Rule-based Recurring Issue Detection:
- * Groups complaints sharing the same Wing + Category to flag systemic building faults
- * (e.g., vertical riser leakage, recurring basement seepage, lift controller resets).
+ * Groups complaints sharing the same Wing + Category + inferred location zone
+ * to surface systemic maintenance problems alongside their previous resolution history.
  */
 export function detectRecurringIssues(issues: Issue[]): RecurringAlert[] {
   const buckets = new Map<string, Issue[]>();
   for (const issue of issues) {
-    const key = `${issue.wing}__${issue.category}`;
+    const zone = inferLocationCluster(issue);
+    const key = `${issue.wing}__${issue.category}__${zone}`;
     const list = buckets.get(key) ?? [];
     list.push(issue);
     buckets.set(key, list);
@@ -75,43 +112,81 @@ export function detectRecurringIssues(issues: Issue[]): RecurringAlert[] {
   const alerts: RecurringAlert[] = [];
   for (const [key, list] of buckets.entries()) {
     if (list.length < 2) continue;
-    const [wing, category] = key.split('__') as [WingName, IssueCategory];
+    const [wing, category, zone] = key.split('__') as [
+      WingName,
+      IssueCategory,
+      ReturnType<typeof inferLocationCluster>,
+    ];
     const openCount = list.filter((i) => i.status !== 'VERIFIED_CLOSED').length;
+    const closedCount = list.filter((i) => i.status === 'VERIFIED_CLOSED').length;
+    const reopenedCount = list.reduce((sum, i) => sum + i.reopenCount, 0);
     if (openCount === 0 && list.length < 3) continue;
 
-    const severity: 'HIGH' | 'MEDIUM' = list.length >= 3 || openCount >= 2 ? 'HIGH' : 'MEDIUM';
+    const severity: 'HIGH' | 'MEDIUM' =
+      list.length >= 3 || openCount >= 2 || reopenedCount > 0 ? 'HIGH' : 'MEDIUM';
     const flats = Array.from(new Set(list.map((i) => i.flat))).join(', ');
+    const zoneLabel = formatLocationClusterLabel(zone, wing);
 
-    let recommendation = `Inspect shared ${wing} ${category.toLowerCase()} infrastructure and create a preventive work order.`;
-    if (category === 'Plumbing') {
-      recommendation = `Inspect the shared vertical riser shaft and overhead terrace joints across flats ${flats} instead of patching individual leaks.`;
+    let recommendation = `Inspect shared ${zoneLabel} infrastructure and track a preventive maintenance check instead of isolated patches.`;
+    if (category === 'Plumbing' && zone === 'riser_shaft') {
+      recommendation = `Inspect the shared vertical riser shaft across flats ${flats} rather than patching individual ceilings.`;
+    } else if (category === 'Plumbing' && zone === 'basement_parking') {
+      recommendation = `Check overhead storm-water and drainage joints in ${zoneLabel} before applying surface sealants.`;
     } else if (category === 'Electrical') {
-      recommendation = `Schedule an isolator & earthing audit on the ${wing} distribution panel to stop recurring trips.`;
+      recommendation = `Schedule an isolator & earthing inspection covering ${zoneLabel} to prevent recurring trips.`;
     } else if (category === 'Lift & Elevator') {
-      recommendation = `Raise a root-cause escalation with the lift AMC vendor covering recent controller resets in ${wing}.`;
+      recommendation = `Escalate repeated faults in ${zoneLabel} to the lift AMC vendor with prior ticket history attached.`;
     } else if (category === 'Water Supply') {
       recommendation = `Audit the booster pump pressure regulator and overhead tank valve serving ${wing}.`;
     }
+
+    const history: RecurringHistoryItem[] = [...list]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map((i) => ({
+        id: i.id,
+        ticketNumber: i.ticketNumber,
+        flat: i.flat,
+        title: i.title,
+        status: i.status,
+        reopenCount: i.reopenCount,
+        locationDetail: i.locationDetail,
+        closedAt: i.verifiedClosedAt,
+        resolutionNote:
+          i.verification?.feedback ||
+          i.comments[i.comments.length - 1]?.body ||
+          undefined,
+        rating: i.verification?.rating,
+      }));
 
     alerts.push({
       id: `rec-${key}`,
       wing,
       category,
+      zoneLabel,
       count: list.length,
       openCount,
+      closedCount,
+      reopenedCount,
       issueIds: list.map((i) => i.id),
       ticketNumbers: list.map((i) => i.ticketNumber),
-      summary: `${list.length} ${category.toLowerCase()} complaints logged in ${wing} (${flats})`,
+      summary: `${list.length} ${category.toLowerCase()} complaints at ${zoneLabel} (${flats})`,
       recommendation,
       severity,
+      history,
     });
   }
 
-  return alerts.sort((a, b) => b.count - a.count || b.openCount - a.openCount);
+  return alerts.sort(
+    (a, b) => b.reopenedCount - a.reopenedCount || b.openCount - a.openCount || b.count - a.count
+  );
 }
 
 export function computeInsights(issues: Issue[], now = Date.now()): SocietyInsights {
   const totalIssues = issues.length;
+  const openIssuesCount = issues.filter((i) => i.status !== 'VERIFIED_CLOSED').length;
+  const highPriorityOpenCount = issues.filter(
+    (i) => i.status !== 'VERIFIED_CLOSED' && (i.priority === 'HIGH' || i.priority === 'CRITICAL')
+  ).length;
   const awaitingAssignment = issues.filter(
     (i) => i.status === 'REPORTED' || i.status === 'TRIAGED'
   ).length;
@@ -140,6 +215,7 @@ export function computeInsights(issues: Issue[], now = Date.now()): SocietyInsig
   }
 
   const closedWithTime = issues.filter((i) => i.verifiedClosedAt || i.adminCompletedAt);
+  const closedSampleCount = closedWithTime.length;
   const avgResolutionHours =
     closedWithTime.length > 0
       ? Math.round(
@@ -224,11 +300,14 @@ export function computeInsights(issues: Issue[], now = Date.now()): SocietyInsig
 
   return {
     totalIssues,
+    openIssuesCount,
+    highPriorityOpenCount,
     awaitingAssignment,
     inProgressCount,
     awaitingVerification,
     adminCompletedTotal,
     verifiedClosedCount,
+    closedSampleCount,
     reopenedIssuesCount,
     totalReopenEvents,
     overdueCount,

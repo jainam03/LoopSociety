@@ -21,6 +21,7 @@ import {
 import {
   ALL_CATEGORIES,
   ALL_WINGS,
+  PRIORITY_LABELS,
   STATUS_LABELS,
   type IncomingSocietyMessage,
   type Incident,
@@ -28,10 +29,12 @@ import {
   type IncidentSuggestion,
   type Issue,
   type IssueCategory,
+  type IssuePriority,
   type IssueStatus,
   type RecurringAlert,
   type WingName,
 } from '../../types/domain';
+import { OPERATIONS_STAFF } from '../../data/seedData';
 import {
   computeInsights,
   detectRecurringIssues,
@@ -60,12 +63,16 @@ export function CommitteeWorkspace({
   issues,
   incidents,
   incidentSuggestions,
+  dismissedSuggestionCount = 0,
   intakeMessages,
   onSelectIssue,
   onQuickEscalate,
+  onQuickAssign,
   onIngestMessages,
   onClearMessages,
   onApproveSuggestion,
+  onDismissSuggestion,
+  onRestoreDismissedSuggestions,
   onUpdateIncident,
   onPostIncidentUpdate,
 }: {
@@ -74,15 +81,25 @@ export function CommitteeWorkspace({
   issues: Issue[];
   incidents: Incident[];
   incidentSuggestions: IncidentSuggestion[];
+  dismissedSuggestionCount?: number;
   intakeMessages: IncomingSocietyMessage[];
   onSelectIssue: (id: string) => void;
   onQuickEscalate: (issueId: string) => void;
+  onQuickAssign: (issueId: string, staffId: string) => void;
   onIngestMessages: (payloads: RawChannelPayload[]) => void;
   onClearMessages: () => void;
   onApproveSuggestion: (
     suggestion: IncidentSuggestion,
-    config: { title: string; assignedToId: string; slaDays: number; note: string }
+    config: {
+      title: string;
+      assignedToId: string;
+      slaDays: number;
+      note: string;
+      selectedIssueIds: string[];
+    }
   ) => void;
+  onDismissSuggestion: (suggestionId: string) => void;
+  onRestoreDismissedSuggestions: () => void;
   onUpdateIncident: (
     incidentId: string,
     updates: { status?: IncidentStatus; assignedToId?: string }
@@ -92,8 +109,10 @@ export function CommitteeWorkspace({
   const [search, setSearch] = useState('');
   const [wingFilter, setWingFilter] = useState<WingName | 'ALL'>('ALL');
   const [catFilter, setCatFilter] = useState<IssueCategory | 'ALL'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<IssueStatus | 'ALL' | 'OVERDUE'>('ALL');
+  const [priorityFilter, setPriorityFilter] = useState<IssuePriority | 'ALL' | 'HIGH_CRITICAL'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<IssueStatus | 'ALL' | 'OVERDUE' | 'OPEN'>('ALL');
   const [activityRoleFilter, setActivityRoleFilter] = useState<'all' | 'resident' | 'committee' | 'operations'>('all');
+  const [expandedRecurringId, setExpandedRecurringId] = useState<string | null>(null);
 
   const insights = useMemo(() => computeInsights(issues), [issues]);
   const recurringAlerts = useMemo(() => detectRecurringIssues(issues), [issues]);
@@ -104,8 +123,18 @@ export function CommitteeWorkspace({
       .filter((i) => {
         if (wingFilter !== 'ALL' && i.wing !== wingFilter) return false;
         if (catFilter !== 'ALL' && i.category !== catFilter) return false;
+        if (priorityFilter === 'HIGH_CRITICAL' && i.priority !== 'HIGH' && i.priority !== 'CRITICAL')
+          return false;
+        if (priorityFilter !== 'ALL' && priorityFilter !== 'HIGH_CRITICAL' && i.priority !== priorityFilter)
+          return false;
         if (statusFilter === 'OVERDUE' && getSlaState(i) !== 'overdue') return false;
-        if (statusFilter !== 'ALL' && statusFilter !== 'OVERDUE' && i.status !== statusFilter)
+        if (statusFilter === 'OPEN' && i.status === 'VERIFIED_CLOSED') return false;
+        if (
+          statusFilter !== 'ALL' &&
+          statusFilter !== 'OVERDUE' &&
+          statusFilter !== 'OPEN' &&
+          i.status !== statusFilter
+        )
           return false;
         if (
           q &&
@@ -114,6 +143,7 @@ export function CommitteeWorkspace({
             i.ticketNumber.toLowerCase().includes(q) ||
             i.reporterName.toLowerCase().includes(q) ||
             i.flat.toLowerCase().includes(q) ||
+            (i.incidentId || '').toLowerCase().includes(q) ||
             (i.assignedToName || '').toLowerCase().includes(q)
           )
         ) {
@@ -122,7 +152,32 @@ export function CommitteeWorkspace({
         return true;
       })
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [issues, search, wingFilter, catFilter, statusFilter]);
+  }, [issues, search, wingFilter, catFilter, priorityFilter, statusFilter]);
+
+  const prioritizedAttentionIssues = useMemo(() => {
+    const pRank: Record<IssuePriority, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+    return issues
+      .filter(
+        (i) =>
+          i.status === 'ESCALATED' ||
+          i.status === 'REOPENED' ||
+          i.status === 'REPORTED' ||
+          getSlaState(i) === 'overdue'
+      )
+      .sort((a, b) => {
+        const aOverdue = getSlaState(a) === 'overdue' ? 1 : 0;
+        const bOverdue = getSlaState(b) === 'overdue' ? 1 : 0;
+        const aEsc = a.status === 'ESCALATED' || a.status === 'REOPENED' ? 1 : 0;
+        const bEsc = b.status === 'ESCALATED' || b.status === 'REOPENED' ? 1 : 0;
+        return (
+          bEsc - aEsc ||
+          bOverdue - aOverdue ||
+          pRank[b.priority] - pRank[a.priority] ||
+          new Date(a.targetDate).getTime() - new Date(b.targetDate).getTime()
+        );
+      })
+      .slice(0, 7);
+  }, [issues]);
 
   const escalationBuckets = useMemo(() => {
     const overdueOrEscalated = issues.filter(
@@ -193,9 +248,16 @@ export function CommitteeWorkspace({
           </div>
           <div className="text-xs text-[#6E7B76] flex items-center gap-3 tabular-nums">
             <span>
-              Active budget est.{' '}
+              Pending verification:{' '}
+              <strong className="font-mono text-[#B45309]">
+                {insights.awaitingVerification}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Open:{' '}
               <strong className="font-mono text-[#141C19]">
-                {formatInr(insights.totalEstimatedSpendInr)}
+                {insights.openIssuesCount}
               </strong>
             </span>
           </div>
@@ -219,9 +281,12 @@ export function CommitteeWorkspace({
       {activeTab === 'incidents' && (
         <IncidentsPanel
           suggestions={incidentSuggestions}
+          dismissedCount={dismissedSuggestionCount}
           incidents={incidents}
           issues={issues}
           onApproveSuggestion={onApproveSuggestion}
+          onDismissSuggestion={onDismissSuggestion}
+          onRestoreDismissed={onRestoreDismissedSuggestions}
           onUpdateIncident={onUpdateIncident}
           onPostIncidentUpdate={onPostIncidentUpdate}
           onSelectIssue={onSelectIssue}
@@ -261,44 +326,33 @@ export function CommitteeWorkspace({
               </button>
             </div>
           </div>
-          {/* KPI Strip (single elevation) */}
+          {/* Actionable KPI Strip (single elevation) */}
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 border border-[#E2E8E5] rounded-lg bg-white divide-y xl:divide-y-0 md:divide-x divide-[#E2E8E5]">
             <button
               type="button"
               onClick={() => {
-                setStatusFilter('ALL');
+                setStatusFilter('OPEN');
+                setPriorityFilter('ALL');
                 setWingFilter('ALL');
                 setCatFilter('ALL');
                 onTabChange('issues');
               }}
               className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
             >
-              <div className="text-xs text-[#6E7B76]">Total reported</div>
+              <div className="text-xs text-[#6E7B76]">Open complaints</div>
               <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
-                {insights.totalIssues}
+                {insights.openIssuesCount}
               </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">All wings</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setStatusFilter('REPORTED');
-                onTabChange('issues');
-              }}
-              className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
-            >
-              <div className="text-xs text-[#6E7B76]">Awaiting assignment</div>
-              <div className="text-2xl font-display font-semibold text-[#1D4ED8] mt-1 tabular-nums">
-                {insights.awaitingAssignment}
+              <div className="text-[11px] text-[#6E7B76] mt-0.5">
+                {insights.awaitingAssignment} awaiting triage
               </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">Needs triage</div>
             </button>
             <button
               type="button"
               onClick={() => onTabChange('escalations')}
               className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
             >
-              <div className="text-xs text-[#6E7B76]">Overdue issues</div>
+              <div className="text-xs text-[#6E7B76]">Overdue</div>
               <div
                 className={`text-2xl font-display font-semibold mt-1 tabular-nums ${
                   insights.overdueCount > 0 ? 'text-[#B91C1C]' : 'text-[#141C19]'
@@ -310,47 +364,75 @@ export function CommitteeWorkspace({
                 {insights.escalatedCount} escalated
               </div>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('OPEN');
+                setPriorityFilter('HIGH_CRITICAL');
+                setWingFilter('ALL');
+                setCatFilter('ALL');
+                onTabChange('issues');
+              }}
+              className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
+            >
+              <div className="text-xs text-[#6E7B76]">High priority</div>
+              <div
+                className={`text-2xl font-display font-semibold mt-1 tabular-nums ${
+                  insights.highPriorityOpenCount > 0 ? 'text-[#B45309]' : 'text-[#141C19]'
+                }`}
+              >
+                {insights.highPriorityOpenCount}
+              </div>
+              <div className="text-[11px] text-[#6E7B76] mt-0.5">High & critical open</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('AWAITING_VERIFICATION');
+                setPriorityFilter('ALL');
+                onTabChange('issues');
+              }}
+              className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
+            >
+              <div className="text-xs text-[#6E7B76]">Pending verify</div>
+              <div
+                className={`text-2xl font-display font-semibold mt-1 tabular-nums ${
+                  insights.awaitingVerification > 0 ? 'text-[#B45309]' : 'text-[#0F5C4D]'
+                }`}
+              >
+                {insights.awaitingVerification}
+              </div>
+              <div className="text-[11px] text-[#6E7B76] mt-0.5">
+                {insights.verifiedClosedCount} verified closed
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const el = document.getElementById('recurring-issues-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
+            >
+              <div className="text-xs text-[#6E7B76]">Recurring issues</div>
+              <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
+                {recurringAlerts.length}
+              </div>
+              <div className="text-[11px] text-[#6E7B76] mt-0.5">
+                Same location clusters
+              </div>
+            </button>
             <div className="p-4">
               <div className="text-xs text-[#6E7B76]">Avg resolution</div>
               <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
-                {insights.avgResolutionHours}h
+                {insights.closedSampleCount > 0 ? `${insights.avgResolutionHours}h` : '—'}
               </div>
               <div className="text-[11px] text-[#6E7B76] mt-0.5">
-                {(insights.avgResolutionHours / 24).toFixed(1)} days avg
+                {insights.closedSampleCount > 0
+                  ? `Across ${insights.closedSampleCount} completed`
+                  : 'No completed data yet'}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setStatusFilter('VERIFIED_CLOSED');
-                onTabChange('issues');
-              }}
-              className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
-            >
-              <div className="text-xs text-[#6E7B76]">Resident-verified</div>
-              <div className="text-2xl font-display font-semibold text-[#0F5C4D] mt-1 tabular-nums">
-                {insights.verifiedByResidentPercentage}%
-              </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">
-                {insights.verifiedClosedCount} confirmed closed
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setStatusFilter('REOPENED');
-                onTabChange('issues');
-              }}
-              className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
-            >
-              <div className="text-xs text-[#6E7B76]">Reopened</div>
-              <div className="text-2xl font-display font-semibold text-[#B45309] mt-1 tabular-nums">
-                {insights.totalReopenEvents}
-              </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">
-                Unverified closures
-              </div>
-            </button>
           </div>
 
           {/* Core Differentiator Split: Admin Closure vs Resident Verification + Recurring Alerts */}
@@ -451,13 +533,16 @@ export function CommitteeWorkspace({
             </section>
 
             {/* Recurring Issue Detection Panel */}
-            <section className="lg:col-span-5 border border-[#E2E8E5] rounded-lg bg-white p-5 space-y-4">
+            <section
+              id="recurring-issues-section"
+              className="lg:col-span-5 border border-[#E2E8E5] rounded-lg bg-white p-5 space-y-4"
+            >
               <div>
                 <h2 className="text-base font-semibold text-[#141C19]">
-                  Recurring issue detection
+                  Recurring issue alerts
                 </h2>
                 <p className="text-xs text-[#6E7B76] mt-0.5">
-                  Rule-based pattern alerts highlighting repeated complaints in the same wing.
+                  Repeated complaints at the same location zone with previous resolution history.
                 </p>
               </div>
 
@@ -467,33 +552,79 @@ export function CommitteeWorkspace({
                 </p>
               ) : (
                 <div className="divide-y divide-[#E2E8E5]">
-                  {recurringAlerts.slice(0, 4).map((alert) => (
-                    <div key={alert.id} className="py-3.5 first:pt-0 last:pb-0 space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="text-xs font-semibold text-[#141C19]">
-                          {alert.wing} · {alert.category}
+                  {recurringAlerts.slice(0, 4).map((alert) => {
+                    const isOpen = expandedRecurringId === alert.id;
+                    return (
+                      <div key={alert.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#141C19]">
+                              {alert.zoneLabel}
+                            </div>
+                            <div className="text-[11px] text-[#6E7B76]">
+                              {alert.category} · {alert.openCount} open · {alert.closedCount} verified closed
+                              {alert.reopenedCount > 0 ? ` · ${alert.reopenedCount} reopened` : ''}
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[11px] font-medium whitespace-nowrap tabular-nums shrink-0 ${
+                              alert.severity === 'HIGH' ? 'text-[#B91C1C]' : 'text-[#B45309]'
+                            }`}
+                          >
+                            {alert.count} reports
+                          </span>
                         </div>
-                        <span
-                          className={`text-[11px] font-medium whitespace-nowrap tabular-nums ${
-                            alert.severity === 'HIGH' ? 'text-[#B91C1C]' : 'text-[#B45309]'
-                          }`}
-                        >
-                          {alert.count} tickets ({alert.openCount} open)
-                        </span>
+                        <p className="text-xs text-[#4A5752] leading-relaxed">
+                          {alert.recommendation}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedRecurringId(isOpen ? null : alert.id)
+                            }
+                            className="font-medium text-[#141C19] hover:underline"
+                          >
+                            {isOpen ? 'Hide resolution history' : `View history (${alert.history.length})`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openRecurringFilter(alert)}
+                            className="inline-flex items-center gap-1 font-medium text-[#0F5C4D] hover:underline"
+                          >
+                            Filter ledger
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {isOpen && (
+                          <div className="mt-2 p-3 rounded-md bg-[#F6F8F7] border border-[#E2E8E5] space-y-2">
+                            {alert.history.map((h) => (
+                              <button
+                                key={h.id}
+                                type="button"
+                                onClick={() => onSelectIssue(h.id)}
+                                className="w-full text-left text-[11px] pb-2 last:pb-0 border-b last:border-b-0 border-[#E2E8E5] hover:opacity-80 space-y-0.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-medium text-[#141C19] truncate">
+                                    <span className="font-mono text-[#6E7B76]">{h.ticketNumber}</span> · {h.flat}
+                                  </span>
+                                  <StatusText status={h.status} />
+                                </div>
+                                <div className="text-[#4A5752] truncate">{h.title}</div>
+                                {h.resolutionNote && (
+                                  <div className="text-[#6E7B76] truncate">
+                                    {h.rating ? `Rated ${h.rating}/5 · ` : ''}“{h.resolutionNote}”
+                                  </div>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <p className="text-xs text-[#4A5752] leading-relaxed">
-                        {alert.recommendation}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => openRecurringFilter(alert)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[#0F5C4D] hover:underline pt-0.5"
-                      >
-                        View {alert.ticketNumbers.join(', ')}
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -522,6 +653,7 @@ export function CommitteeWorkspace({
                   <tr className="border-b border-[#E2E8E5] bg-[#F6F8F7] text-[11px] font-medium text-[#6E7B76]">
                     <th className="py-2.5 px-4">Ticket</th>
                     <th className="py-2.5 px-4">Issue</th>
+                    <th className="py-2.5 px-4">Priority</th>
                     <th className="py-2.5 px-4">Wing / Flat</th>
                     <th className="py-2.5 px-4">Status</th>
                     <th className="py-2.5 px-4">Assigned</th>
@@ -529,42 +661,50 @@ export function CommitteeWorkspace({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8E5] text-xs">
-                  {[
-                    ...issues.filter(
-                      (i) =>
-                        i.status === 'ESCALATED' ||
-                        i.status === 'REOPENED' ||
-                        i.status === 'REPORTED' ||
-                        getSlaState(i) === 'overdue'
-                    ),
-                  ]
-                    .slice(0, 7)
-                    .map((issue) => (
-                      <tr
-                        key={issue.id}
-                        onClick={() => onSelectIssue(issue.id)}
-                        className="hover:bg-[#F6F8F7] cursor-pointer transition-colors"
+                  {prioritizedAttentionIssues.map((issue) => (
+                    <tr
+                      key={issue.id}
+                      onClick={() => onSelectIssue(issue.id)}
+                      className="hover:bg-[#F6F8F7] cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-4 font-mono tabular-nums text-[#4A5752] whitespace-nowrap">
+                        {issue.ticketNumber}
+                      </td>
+                      <td className="py-3 px-4 font-medium text-[#141C19] max-w-xs truncate">
+                        {issue.title}
+                      </td>
+                      <td className="py-3 px-4">
+                        <PriorityText priority={issue.priority} />
+                      </td>
+                      <td className="py-3 px-4 text-[#4A5752] whitespace-nowrap">
+                        {issue.wing}, {issue.flat}
+                      </td>
+                      <td className="py-3 px-4">
+                        <StatusText status={issue.status} />
+                      </td>
+                      <td
+                        className="py-3 px-4 whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <td className="py-3 px-4 font-mono tabular-nums text-[#4A5752] whitespace-nowrap">
-                          {issue.ticketNumber}
-                        </td>
-                        <td className="py-3 px-4 font-medium text-[#141C19] max-w-xs truncate">
-                          {issue.title}
-                        </td>
-                        <td className="py-3 px-4 text-[#4A5752] whitespace-nowrap">
-                          {issue.wing}, {issue.flat}
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusText status={issue.status} />
-                        </td>
-                        <td className="py-3 px-4 text-[#4A5752] whitespace-nowrap">
-                          {issue.assignedToName || 'Unassigned'}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <SlaText issue={issue} />
-                        </td>
-                      </tr>
-                    ))}
+                        <select
+                          aria-label={`Assign staff for ${issue.ticketNumber}`}
+                          value={issue.assignedToId || ''}
+                          onChange={(e) => onQuickAssign(issue.id, e.target.value)}
+                          className="px-2 py-1 text-xs bg-white border border-[#E2E8E5] rounded text-[#141C19]"
+                        >
+                          <option value="">Unassigned</option>
+                          {OPERATIONS_STAFF.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <SlaText issue={issue} />
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -609,23 +749,37 @@ export function CommitteeWorkspace({
               ))}
             </select>
             <select
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as typeof priorityFilter)}
+              className="px-3 py-2 text-xs bg-white border border-[#E2E8E5] rounded-md text-[#141C19]"
+              aria-label="Filter by priority"
+            >
+              <option value="ALL">All priorities</option>
+              <option value="HIGH_CRITICAL">High & Critical</option>
+              {(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as IssuePriority[]).map((p) => (
+                <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>
+              ))}
+            </select>
+            <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
               className="px-3 py-2 text-xs bg-white border border-[#E2E8E5] rounded-md text-[#141C19]"
               aria-label="Filter by status"
             >
               <option value="ALL">All statuses</option>
+              <option value="OPEN">Open / unresolved</option>
               <option value="OVERDUE">Overdue only</option>
               {(Object.keys(STATUS_LABELS) as IssueStatus[]).map((st) => (
                 <option key={st} value={st}>{STATUS_LABELS[st]}</option>
               ))}
             </select>
-            {(wingFilter !== 'ALL' || catFilter !== 'ALL' || statusFilter !== 'ALL' || search) && (
+            {(wingFilter !== 'ALL' || catFilter !== 'ALL' || priorityFilter !== 'ALL' || statusFilter !== 'ALL' || search) && (
               <button
                 type="button"
                 onClick={() => {
                   setWingFilter('ALL');
                   setCatFilter('ALL');
+                  setPriorityFilter('ALL');
                   setStatusFilter('ALL');
                   setSearch('');
                 }}
@@ -672,6 +826,8 @@ export function CommitteeWorkspace({
                           <div className="font-medium text-[#141C19] truncate">{issue.title}</div>
                           <div className="text-[11px] text-[#6E7B76] mt-0.5">
                             {issue.wing}, {issue.flat} · {issue.reporterName}
+                            {issue.sourceChannel === 'whatsapp_sim' ? ' · WhatsApp sim' : ''}
+                            {issue.incidentId ? ` · ${issue.incidentId}` : ''}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-[#4A5752] whitespace-nowrap">
@@ -686,7 +842,7 @@ export function CommitteeWorkspace({
                         <td className="py-3 px-4 text-[#4A5752] whitespace-nowrap">
                           {issue.assignedToName || 'Unassigned'}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#141C19] whitespace-nowrap">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#6E7B76] whitespace-nowrap">
                           {formatInr(issue.estimatedCostInr)}
                         </td>
                         <td className="py-3 px-4 text-right">
@@ -784,6 +940,8 @@ export function CommitteeWorkspace({
                           </span>
                           <StatusText status={issue.status} />
                           <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
+                          <PriorityText priority={issue.priority} />
+                          <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
                           <SlaText issue={issue} />
                           {issue.reopenCount > 0 && (
                             <>
@@ -796,12 +954,24 @@ export function CommitteeWorkspace({
                         </div>
                         <div className="text-sm font-medium text-[#141C19]">{issue.title}</div>
                         <div className="text-xs text-[#6E7B76]">
-                          {issue.wing}, {issue.flat} · {issue.category} · Assigned:{' '}
-                          {issue.assignedToName || 'Unassigned'} · Target{' '}
+                          {issue.wing}, {issue.flat} · {issue.category} · Target{' '}
                           {formatShortDate(issue.targetDate)}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <select
+                          aria-label={`Assign staff for ${issue.ticketNumber}`}
+                          value={issue.assignedToId || ''}
+                          onChange={(e) => onQuickAssign(issue.id, e.target.value)}
+                          className="px-2.5 py-1.5 text-xs bg-white border border-[#CBD5D0] rounded-md text-[#141C19]"
+                        >
+                          <option value="">Unassigned</option>
+                          {OPERATIONS_STAFF.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
                         {group.allowEscalateButton && issue.status !== 'ESCALATED' && (
                           <button
                             type="button"
@@ -981,6 +1151,24 @@ export function CommitteeWorkspace({
                   ))}
                 </tbody>
               </table>
+            </div>
+          </section>
+
+          {/* Secondary Committee Budget Visibility */}
+          <section className="border border-[#E2E8E5] rounded-lg bg-[#F6F8F7] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <h2 className="text-sm font-semibold text-[#141C19]">
+                Budget visibility (secondary committee view)
+              </h2>
+              <p className="text-xs text-[#6E7B76]">
+                Total estimated repair cost across logged tickets helps committee planning without overshadowing complaint resolution and resident verification.
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-[11px] text-[#6E7B76]">Total estimated spend</div>
+              <div className="text-xl font-mono font-semibold text-[#141C19] tabular-nums">
+                {formatInr(insights.totalEstimatedSpendInr)}
+              </div>
             </div>
           </section>
         </div>

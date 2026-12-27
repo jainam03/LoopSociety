@@ -21,7 +21,7 @@ import {
   FIVE_RESIDENT_LEAK_SCENARIO,
   type RawChannelPayload,
 } from '../../services/ingestionAdapter';
-import { formatDateTime } from '../../services/intelligence';
+import { detectPotentialDuplicates, formatDateTime } from '../../services/intelligence';
 import { PriorityText } from '../ui/StatusDisplay';
 
 export function WhatsAppIntakeWorkspace({
@@ -54,8 +54,19 @@ export function WhatsAppIntakeWorkspace({
       flatHint: flat,
       text,
     });
-    return defaultIngestionAdapter.extractStructuredDraft(normalized);
-  }, [senderName, wing, flat, text]);
+    const draft = defaultIngestionAdapter.extractStructuredDraft(normalized);
+    const duplicates = detectPotentialDuplicates(
+      {
+        title: draft.title,
+        description: draft.description,
+        category: draft.category,
+        wing: draft.wing,
+        flat: draft.flat,
+      },
+      issues
+    );
+    return { draft, duplicates };
+  }, [senderName, wing, flat, text, issues]);
 
   const handleSendCustom = (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,16 +90,16 @@ export function WhatsAppIntakeWorkspace({
     [messages]
   );
 
-  const wingBLeakCount = useMemo(
-    () =>
-      issues.filter(
-        (i) =>
-          i.sourceChannel === 'whatsapp_sim' &&
-          i.wing === 'Wing B' &&
-          (i.category === 'Plumbing' || i.category === 'Water Supply')
-      ).length,
+  const convertedFromChatCount = useMemo(
+    () => issues.filter((i) => i.sourceChannel === 'whatsapp_sim').length,
     [issues]
   );
+
+  const issueById = useMemo(() => {
+    const map = new Map<string, Issue>();
+    issues.forEach((i) => map.set(i.id, i));
+    return map;
+  }, [issues]);
 
   return (
     <div className="space-y-6">
@@ -103,7 +114,7 @@ export function WhatsAppIntakeWorkspace({
             SocietySignal message intake
           </h1>
           <p className="text-xs text-[#4A5752] max-w-2xl">
-            Simulates informal resident messages arriving from a housing society WhatsApp group. Each message is converted through a decoupled <code className="font-mono text-[11px] bg-[#EFF3F1] px-1 rounded">MessageIngestionAdapter</code> into a structured ticket while preserving the original message and sender details.
+            WhatsApp is one intake channel feeding the Verified Resolution Loop — not the whole system. This simulator uses a decoupled <code className="font-mono text-[11px] bg-[#EFF3F1] px-1 rounded">MessageIngestionAdapter</code> to turn informal messages into structured tickets while preserving each original message and sender.
           </p>
         </div>
 
@@ -185,13 +196,20 @@ export function WhatsAppIntakeWorkspace({
                         <span>{msg.extractedLocation}</span>
                       </div>
                       {msg.convertedIssueId && msg.convertedTicketNumber && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectIssue(msg.convertedIssueId!)}
-                          className="font-mono font-medium text-[#0F5C4D] hover:underline whitespace-nowrap"
-                        >
-                          Ticket {msg.convertedTicketNumber} →
-                        </button>
+                        <div className="flex items-center gap-2 whitespace-nowrap">
+                          {issueById.get(msg.convertedIssueId)?.incidentId && (
+                            <span className="font-mono text-[10px] font-medium text-[#0F5C4D]">
+                              {issueById.get(msg.convertedIssueId)?.incidentId}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onSelectIssue(msg.convertedIssueId!)}
+                            className="font-mono font-medium text-[#0F5C4D] hover:underline whitespace-nowrap"
+                          >
+                            Ticket {msg.convertedTicketNumber} →
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -269,13 +287,31 @@ export function WhatsAppIntakeWorkspace({
             </div>
 
             {livePreview && (
-              <div className="text-[11px] text-[#4A5752] bg-[#F6F8F7] border border-[#E2E8E5] rounded px-3 py-2 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <span className="font-semibold text-[#0F5C4D]">Live extraction preview:</span>
-                <span>Category: <strong>{livePreview.category}</strong></span>
-                <span aria-hidden="true">·</span>
-                <span>Priority: <strong>{livePreview.priority}</strong></span>
-                <span aria-hidden="true">·</span>
-                <span>Location: <strong>{livePreview.locationDetail}</strong></span>
+              <div className="text-[11px] text-[#4A5752] bg-[#F6F8F7] border border-[#E2E8E5] rounded-md px-3 py-2.5 space-y-1.5">
+                <div className="font-semibold text-[#0F5C4D]">
+                  Proposed structured complaint (before committee approval)
+                </div>
+                <div className="text-[#141C19] font-medium">{livePreview.draft.title}</div>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span>Category: <strong>{livePreview.draft.category}</strong></span>
+                  <span aria-hidden="true">·</span>
+                  <span>Priority: <strong>{livePreview.draft.priority}</strong></span>
+                  <span aria-hidden="true">·</span>
+                  <span>Location: <strong>{livePreview.draft.locationDetail}</strong></span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Suggested: <strong>{livePreview.draft.suggestedAssigneeName}</strong> ({livePreview.draft.suggestedSlaDays}d SLA)
+                  </span>
+                </div>
+                {livePreview.duplicates.length > 0 && (
+                  <div className="text-[#92400E] pt-1 border-t border-[#E2E8E5]">
+                    Potential related active ticket{livePreview.duplicates.length === 1 ? '' : 's'}:{' '}
+                    <span className="font-mono">
+                      {livePreview.duplicates.map((m) => m.issue.ticketNumber).join(', ')}
+                    </span>{' '}
+                    — committee will review similarity before grouping.
+                  </div>
+                )}
               </div>
             )}
           </form>
@@ -295,9 +331,9 @@ export function WhatsAppIntakeWorkspace({
                 </div>
               </div>
               <div className="p-3 rounded-md bg-[#F6F8F7] border border-[#E2E8E5]">
-                <div className="text-[#6E7B76]">Wing B leak reports</div>
+                <div className="text-[#6E7B76]">Structured tickets</div>
                 <div className="text-xl font-display font-semibold text-[#0F5C4D] mt-0.5 tabular-nums">
-                  {wingBLeakCount}
+                  {convertedFromChatCount}
                 </div>
               </div>
             </div>

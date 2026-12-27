@@ -12,6 +12,7 @@ const STORAGE_KEYS = {
   visitorPasses: 'loopsociety_v1_visitor_passes',
   incidents: 'loopsociety_v1_incidents',
   intakeMessages: 'loopsociety_v1_intake_messages',
+  dismissedSuggestions: 'loopsociety_v1_dismissed_suggestions',
   activeRole: 'loopsociety_v1_active_role',
   activeOpsStaffId: 'loopsociety_v1_active_ops_staff',
 } as const;
@@ -30,6 +31,8 @@ export interface LoopSocietyRepository {
   saveIncidents(incidents: Incident[]): boolean;
   getIntakeMessages(): IncomingSocietyMessage[];
   saveIntakeMessages(messages: IncomingSocietyMessage[]): boolean;
+  getDismissedSuggestionIds(): string[];
+  saveDismissedSuggestionIds(ids: string[]): boolean;
   getActiveRole(): UserRole;
   saveActiveRole(role: UserRole): void;
   getActiveOpsStaffId(): string;
@@ -39,6 +42,7 @@ export interface LoopSocietyRepository {
     visitorPasses: VisitorPass[];
     incidents: Incident[];
     intakeMessages: IncomingSocietyMessage[];
+    dismissedSuggestionIds: string[];
   };
 }
 
@@ -105,6 +109,14 @@ export class LocalStorageRepository implements LoopSocietyRepository {
     return safeWriteJson(STORAGE_KEYS.intakeMessages, messages);
   }
 
+  getDismissedSuggestionIds(): string[] {
+    return safeReadArray<string>(STORAGE_KEYS.dismissedSuggestions, () => []);
+  }
+
+  saveDismissedSuggestionIds(ids: string[]): boolean {
+    return safeWriteJson(STORAGE_KEYS.dismissedSuggestions, ids);
+  }
+
   getActiveRole(): UserRole {
     try {
       const val = window.localStorage.getItem(STORAGE_KEYS.activeRole);
@@ -146,16 +158,19 @@ export class LocalStorageRepository implements LoopSocietyRepository {
     visitorPasses: VisitorPass[];
     incidents: Incident[];
     intakeMessages: IncomingSocietyMessage[];
+    dismissedSuggestionIds: string[];
   } {
     const issues = createSeedIssues();
     const visitorPasses = createSeedVisitorPasses();
     const incidents: Incident[] = [];
     const intakeMessages: IncomingSocietyMessage[] = [];
+    const dismissedSuggestionIds: string[] = [];
     this.saveIssues(issues);
     this.saveVisitorPasses(visitorPasses);
     this.saveIncidents(incidents);
     this.saveIntakeMessages(intakeMessages);
-    return { issues, visitorPasses, incidents, intakeMessages };
+    this.saveDismissedSuggestionIds(dismissedSuggestionIds);
+    return { issues, visitorPasses, incidents, intakeMessages, dismissedSuggestionIds };
   }
 }
 

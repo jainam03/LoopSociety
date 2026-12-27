@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   ALL_CATEGORIES,
+  SLA_LABELS_BY_PRIORITY,
   STATUS_LABELS,
   type Issue,
   type IssueCategory,
@@ -261,8 +262,12 @@ export function IssueDetailDrawer({
             <span>{issue.category}</span>
             <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
             <SlaText issue={issue} />
-            <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
-            <span className="font-mono tabular-nums text-[#141C19]">{formatInr(issue.estimatedCostInr)}</span>
+            {role !== 'resident' && (
+              <>
+                <span aria-hidden="true" className="text-[#CBD5D0]">·</span>
+                <span className="font-mono tabular-nums text-[#6E7B76]">{formatInr(issue.estimatedCostInr)}</span>
+              </>
+            )}
           </div>
           {(role === 'committee' || role === 'operations' || issue.status === 'VERIFIED_CLOSED') && (
             <button
@@ -482,9 +487,12 @@ export function IssueDetailDrawer({
               </dd>
             </div>
             <div>
-              <dt className="text-[#6E7B76]">Target resolution</dt>
+              <dt className="text-[#6E7B76]">Expected resolution</dt>
               <dd className="text-[#141C19] font-mono tabular-nums mt-0.5">
                 {formatShortDate(issue.targetDate)}
+                <span className="block text-[11px] font-sans text-[#6E7B76]">
+                  {SLA_LABELS_BY_PRIORITY[issue.priority]}
+                </span>
               </dd>
             </div>
             <div>

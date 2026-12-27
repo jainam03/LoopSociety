@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  SLA_HOURS_BY_PRIORITY,
   STATUS_LABELS,
   type IncomingSocietyMessage,
   type Incident,
@@ -58,6 +59,9 @@ export default function App() {
   const [intakeMessages, setIntakeMessages] = useState<IncomingSocietyMessage[]>(() =>
     repository.getIntakeMessages()
   );
+  const [dismissedSuggestionIds, setDismissedSuggestionIds] = useState<string[]>(() =>
+    repository.getDismissedSuggestionIds()
+  );
 
   // Role-specific navigation tabs
   const [residentTab, setResidentTab] = useState<ResidentTab>('issues');
@@ -97,12 +101,22 @@ export default function App() {
   }, [visitorPasses, showToast]);
 
   useEffect(() => {
-    repository.saveIncidents(incidents);
-  }, [incidents]);
+    const saved = repository.saveIncidents(incidents);
+    if (!saved) {
+      showToast('Could not save incident updates to browser storage.');
+    }
+  }, [incidents, showToast]);
 
   useEffect(() => {
-    repository.saveIntakeMessages(intakeMessages);
-  }, [intakeMessages]);
+    const saved = repository.saveIntakeMessages(intakeMessages);
+    if (!saved) {
+      showToast('Could not save simulated intake messages to browser storage.');
+    }
+  }, [intakeMessages, showToast]);
+
+  useEffect(() => {
+    repository.saveDismissedSuggestionIds(dismissedSuggestionIds);
+  }, [dismissedSuggestionIds]);
 
   useEffect(() => {
     repository.saveActiveRole(role);
@@ -129,9 +143,14 @@ export default function App() {
     [issues]
   );
 
-  const incidentSuggestions = useMemo(
+  const allIncidentSuggestions = useMemo(
     () => buildIncidentSuggestions(issues),
     [issues]
+  );
+
+  const incidentSuggestions = useMemo(
+    () => allIncidentSuggestions.filter((s) => !dismissedSuggestionIds.includes(s.id)),
+    [allIncidentSuggestions, dismissedSuggestionIds]
   );
 
   const residentVerifyCount = useMemo(
@@ -172,9 +191,8 @@ export default function App() {
       return Number.isNaN(n) ? max : Math.max(max, n);
     }, 1042);
     const ticketNumber = `LS-${maxNum + 1}`;
-    const slaDays =
-      payload.priority === 'CRITICAL' ? 1 : payload.priority === 'HIGH' ? 2 : payload.priority === 'MEDIUM' ? 4 : 5;
-    const targetDate = new Date(Date.now() + slaDays * 24 * 60 * 60 * 1000).toISOString();
+    const slaHours = SLA_HOURS_BY_PRIORITY[payload.priority];
+    const targetDate = new Date(Date.now() + slaHours * 60 * 60 * 1000).toISOString();
 
     const newIssue: Issue = {
       id: createId('iss'),
@@ -491,6 +509,16 @@ export default function App() {
     });
   };
 
+  const handleQuickAssign = (issueId: string, staffId: string) => {
+    const staff = OPERATIONS_STAFF.find((s) => s.id === staffId);
+    handleCommitteeUpdate(issueId, {
+      assignedToId: staffId,
+      note: staff
+        ? `Assigned to ${staff.name} (${staff.department}) from committee queue.`
+        : 'Unassigned from committee queue.',
+    });
+  };
+
   const handleOpsUpdate = (
     issueId: string,
     newStatus: 'IN_PROGRESS' | 'AWAITING_VERIFICATION',
@@ -705,16 +733,42 @@ export default function App() {
     showToast('Simulated chat log cleared. Existing structured tickets remain preserved.');
   };
 
+  const handleDismissSuggestion = (suggestionId: string) => {
+    setDismissedSuggestionIds((prev) =>
+      prev.includes(suggestionId) ? prev : [...prev, suggestionId]
+    );
+    showToast('Suggestion dismissed. Reports remain separate and unmerged.');
+  };
+
+  const handleRestoreDismissedSuggestions = () => {
+    setDismissedSuggestionIds([]);
+    showToast('Dismissed incident suggestions restored for review.');
+  };
+
   const handleApproveSuggestion = (
     suggestion: IncidentSuggestion,
-    config: { title: string; assignedToId: string; slaDays: number; note: string }
+    config: {
+      title: string;
+      assignedToId: string;
+      slaDays: number;
+      note: string;
+      selectedIssueIds: string[];
+    }
   ) => {
     const now = new Date().toISOString();
     const staff = OPERATIONS_STAFF.find((s) => s.id === config.assignedToId) || OPERATIONS_STAFF[0];
     const targetDate = new Date(Date.now() + config.slaDays * 24 * 60 * 60 * 1000).toISOString();
     const incidentCode = `INC-${201 + incidents.length}`;
     const incidentId = createId('inc');
-    const linkedIds = suggestion.linkedIssues.map((i) => i.id);
+    const selectedIssues = suggestion.linkedIssues.filter((i) =>
+      config.selectedIssueIds.includes(i.id)
+    );
+    const linkedIds = selectedIssues.map((i) => i.id);
+    if (linkedIds.length < 2) {
+      showToast('Select at least 2 related reports to group into an incident.');
+      return;
+    }
+    const affectedFlats = Array.from(new Set(selectedIssues.map((i) => i.flat))).sort();
 
     const newIncident: Incident = {
       id: incidentId,
@@ -725,7 +779,7 @@ export default function App() {
       priority: suggestion.priority,
       wing: suggestion.wing,
       zoneLabel: suggestion.zoneLabel,
-      affectedFlats: suggestion.affectedFlats,
+      affectedFlats,
       linkedIssueIds: linkedIds,
       status: 'ASSIGNED',
       assignedToId: staff.id,
@@ -735,7 +789,12 @@ export default function App() {
       createdAt: now,
       approvedAt: now,
       approvedBy: currentUser.name,
-      estimatedCostInr: suggestion.estimatedCostInr,
+      estimatedCostInr: Math.max(
+        2500,
+        Math.round(
+          (selectedIssues.reduce((sum, i) => sum + (i.estimatedCostInr ?? 1500), 0) * 0.7) / 100
+        ) * 100
+      ),
       updates: [
         {
           id: createId('iu'),
@@ -776,7 +835,7 @@ export default function App() {
               actorRole: 'committee',
               previousStatus: issue.status !== nextStatus ? issue.status : undefined,
               newStatus: issue.status !== nextStatus ? nextStatus : undefined,
-              note: `Committee approved grouping across flats ${suggestion.affectedFlats.join(', ')}.`,
+              note: `Committee approved grouping across flats ${affectedFlats.join(', ')}. Original report and evidence preserved.`,
             },
           ],
         };
@@ -907,6 +966,7 @@ export default function App() {
     setVisitorPasses(fresh.visitorPasses);
     setIncidents(fresh.incidents);
     setIntakeMessages(fresh.intakeMessages);
+    setDismissedSuggestionIds(fresh.dismissedSuggestionIds);
     setSelectedIssueId(null);
     setResetModalOpen(false);
     showToast('Demo data restored to default sample dataset.');
@@ -1114,6 +1174,7 @@ export default function App() {
               onTabChange={setResidentTab}
               resident={DEMO_USERS.resident}
               issues={issues}
+              incidents={incidents}
               visitorPasses={visitorPasses}
               onSelectIssue={setSelectedIssueId}
               onOpenReportModal={() => setReportModalOpen(true)}
@@ -1129,12 +1190,18 @@ export default function App() {
               issues={issues}
               incidents={incidents}
               incidentSuggestions={incidentSuggestions}
+              dismissedSuggestionCount={
+                allIncidentSuggestions.length - incidentSuggestions.length
+              }
               intakeMessages={intakeMessages}
               onSelectIssue={setSelectedIssueId}
               onQuickEscalate={handleQuickEscalate}
+              onQuickAssign={handleQuickAssign}
               onIngestMessages={handleIngestMessages}
               onClearMessages={handleClearIntakeMessages}
               onApproveSuggestion={handleApproveSuggestion}
+              onDismissSuggestion={handleDismissSuggestion}
+              onRestoreDismissedSuggestions={handleRestoreDismissedSuggestions}
               onUpdateIncident={handleUpdateIncident}
               onPostIncidentUpdate={handlePostIncidentUpdate}
             />
