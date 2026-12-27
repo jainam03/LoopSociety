@@ -83,9 +83,9 @@ export function OperationsWorkspace({
       {/* Simple Mobile-Friendly Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E2E8E5]">
         <div>
-          <p className="text-xs text-[#6E7B76]">Field Operations & Security</p>
+          <p className="text-xs text-[#6E7B76]">Operations &amp; Security</p>
           <h1 className="text-xl font-semibold text-[#141C19] mt-0.5">
-            {activeTab === 'tasks' ? 'My assigned tasks' : 'Gate visitor check'}
+            {activeTab === 'tasks' ? 'Assigned tasks' : 'Gate pass check'}
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -101,7 +101,7 @@ export function OperationsWorkspace({
               </option>
             ))}
           </select>
-          <div className="inline-flex p-0.5 rounded-md bg-[#EFF3F1] border border-[#E2E8E5]">
+          <div className="inline-flex lg:hidden p-0.5 rounded-md bg-[#EFF3F1] border border-[#E2E8E5]">
             <button
               type="button"
               onClick={() => onTabChange('tasks')}
@@ -140,22 +140,21 @@ export function OperationsWorkspace({
                 return (
                   <article
                     key={inc.id}
-                    className="border border-[#C6DFD7] rounded-lg bg-[#E7F1EE] p-4 space-y-2"
+                    className="border border-[#E2E8E5] rounded-lg bg-white p-4 space-y-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-mono font-semibold text-[#0F5C4D] tabular-nums">
+                      <span className="font-mono font-medium text-[#0F5C4D] tabular-nums">
                         {inc.incidentCode} · {inc.status.replace(/_/g, ' ')}
                       </span>
                       {inc.targetDate && (
-                        <span className="font-mono tabular-nums text-[#2B4640]">
+                        <span className="font-mono tabular-nums text-[#6E7B76]">
                           Target {formatShortDate(inc.targetDate)}
                         </span>
                       )}
                     </div>
                     <h2 className="text-sm font-semibold text-[#141C19]">{inc.title}</h2>
-                    <div className="text-xs text-[#2B4640]">
-                      Affected flats: <strong className="font-mono">{inc.affectedFlats.join(', ')}</strong> ·{' '}
-                      {linked.length} linked reports
+                    <div className="text-xs text-[#6E7B76]">
+                      Flats {inc.affectedFlats.join(', ')} · {linked.length} linked reports
                     </div>
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {linked.map((iss) => (
@@ -163,7 +162,7 @@ export function OperationsWorkspace({
                           key={iss.id}
                           type="button"
                           onClick={() => onSelectIssue(iss.id)}
-                          className="px-2.5 py-1.5 text-[11px] font-mono bg-white border border-[#C6DFD7] rounded hover:bg-[#F6F8F7] text-[#141C19]"
+                          className="px-2.5 py-1 text-[11px] font-mono bg-[#F6F8F7] border border-[#E2E8E5] rounded hover:bg-[#EFF3F1] text-[#141C19]"
                         >
                           {iss.ticketNumber} · {iss.flat}
                         </button>

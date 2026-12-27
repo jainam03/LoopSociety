@@ -105,16 +105,16 @@ export function WhatsAppIntakeWorkspace({
     <div className="space-y-6">
       {/* Honest Simulation Mode Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-[#E2E8E5]">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-medium text-[#0F5C4D] bg-[#E7F1EE] border border-[#C6DFD7] px-2.5 py-1 rounded">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F5C4D]">
             <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{defaultIngestionAdapter.modeLabel}</span>
           </div>
           <h1 className="text-2xl font-semibold text-[#141C19] tracking-tight">
-            SocietySignal message intake
+            Message intake
           </h1>
-          <p className="text-xs text-[#4A5752] max-w-2xl">
-            WhatsApp is one intake channel feeding the Verified Resolution Loop — not the whole system. This simulator uses a decoupled <code className="font-mono text-[11px] bg-[#EFF3F1] px-1 rounded">MessageIngestionAdapter</code> to turn informal messages into structured tickets while preserving each original message and sender.
+          <p className="text-xs text-[#6E7B76] max-w-xl">
+            Turn informal resident messages into structured tickets while preserving each original sender and message.
           </p>
         </div>
 
@@ -319,27 +319,21 @@ export function WhatsAppIntakeWorkspace({
 
         {/* Right Rail: Signal Conversion Summary & Incident Grouping Suggestions */}
         <aside className="lg:col-span-5 space-y-4">
-          <section className="border border-[#E2E8E5] rounded-lg bg-white p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-[#141C19]">
-              Intake conversion status
-            </h2>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-md bg-[#F6F8F7] border border-[#E2E8E5]">
-                <div className="text-[#6E7B76]">Simulated messages</div>
-                <div className="text-xl font-display font-semibold text-[#141C19] mt-0.5 tabular-nums">
+          <section className="border border-[#E2E8E5] rounded-lg bg-white overflow-hidden">
+            <div className="grid grid-cols-2 divide-x divide-[#E2E8E5] text-xs">
+              <div className="p-4">
+                <div className="text-[#6E7B76]">Messages</div>
+                <div className="text-2xl font-display font-semibold text-[#141C19] mt-0.5 tabular-nums">
                   {messages.length}
                 </div>
               </div>
-              <div className="p-3 rounded-md bg-[#F6F8F7] border border-[#E2E8E5]">
+              <div className="p-4">
                 <div className="text-[#6E7B76]">Structured tickets</div>
-                <div className="text-xl font-display font-semibold text-[#0F5C4D] mt-0.5 tabular-nums">
+                <div className="text-2xl font-display font-semibold text-[#0F5C4D] mt-0.5 tabular-nums">
                   {convertedFromChatCount}
                 </div>
               </div>
             </div>
-            <p className="text-xs text-[#6E7B76] leading-relaxed">
-              Every incoming message automatically creates a structured ticket while keeping the original sender name, flat, timestamp, and exact wording intact. Grouping into one incident always requires committee approval.
-            </p>
           </section>
 
           <section className="border border-[#E2E8E5] rounded-lg bg-white p-5 space-y-4">
@@ -392,13 +386,6 @@ export function WhatsAppIntakeWorkspace({
               Review & approve incident grouping
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
-          </section>
-
-          <section className="border border-[#E2E8E5] rounded-lg bg-[#F6F8F7] p-4 text-[11px] text-[#4A5752] space-y-1">
-            <div className="font-semibold text-[#141C19]">Integration readiness</div>
-            <p>
-              Ingestion logic is isolated inside <code className="font-mono">src/services/ingestionAdapter.ts</code> behind <code className="font-mono">MessageIngestionAdapter</code>. A future WhatsApp Business Platform webhook can feed payloads directly into <code className="font-mono">normalizeIncoming()</code> without changing UI code.
-            </p>
           </section>
         </aside>
       </div>

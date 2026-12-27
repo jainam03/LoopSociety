@@ -138,10 +138,10 @@ export function IncidentsPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-[#141C19]">
-              Suggested incidents awaiting committee approval ({suggestions.length})
+              Suggested groups ({suggestions.length})
             </h2>
             <p className="text-xs text-[#6E7B76]">
-              Related reports are never merged silently. Committee approval creates one coordinated incident while preserving every original resident ticket.
+              Review similarity before grouping. Original tickets and evidence stay intact.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

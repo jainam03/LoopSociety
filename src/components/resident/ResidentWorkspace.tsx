@@ -148,17 +148,15 @@ export function ResidentWorkspace({
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E2E8E5]">
         <div>
-          <p className="text-xs text-[#6E7B76] mb-1">
-            {resident.designation} · Silver Oak Residency
+          <p className="text-xs text-[#6E7B76] mb-0.5">
+            {resident.flat}
           </p>
           <h1 className="text-2xl font-semibold text-[#141C19] tracking-tight">
-            {activeTab === 'issues'
-              ? `Welcome back, ${resident.name.split(' ')[0]}`
-              : 'Visitor passes'}
+            {activeTab === 'issues' ? 'My issues' : 'Visitor passes'}
           </h1>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <div className="inline-flex items-center p-0.5 rounded-md bg-[#EFF3F1] border border-[#E2E8E5]">
+          <div className="inline-flex lg:hidden items-center p-0.5 rounded-md bg-[#EFF3F1] border border-[#E2E8E5]">
             <button
               type="button"
               onClick={() => onTabChange('issues')}
@@ -210,16 +208,14 @@ export function ResidentWorkspace({
           {/* Verification Action Banner */}
           {pendingVerification.length > 0 && (
             <div className="p-4 sm:p-5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 <h2 className="text-sm font-semibold text-[#78350F]">
                   {pendingVerification.length === 1
-                    ? '1 completed issue is awaiting your verification'
-                    : `${pendingVerification.length} completed issues are awaiting your verification`}
+                    ? `${pendingVerification[0].ticketNumber} awaits your verification`
+                    : `${pendingVerification.length} issues await your verification`}
                 </h2>
                 <p className="text-xs text-[#92400E]">
-                  Operations submitted repair proof for{' '}
-                  <strong className="font-medium">{pendingVerification[0].ticketNumber}</strong> (
-                  {pendingVerification[0].title}). Tickets remain open until you confirm resolution.
+                  Confirm the fix or reopen — tickets stay open until you verify.
                 </p>
               </div>
               <button
@@ -233,17 +229,16 @@ export function ResidentWorkspace({
             </div>
           )}
 
-          {/* Summary Row (single-level hairline grid) */}
+          {/* Summary Row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 border border-[#E2E8E5] rounded-lg bg-white divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8E5]">
             <div className="p-4 sm:p-5">
-              <div className="text-xs text-[#6E7B76]">My active issues</div>
+              <div className="text-xs text-[#6E7B76]">My active</div>
               <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
                 {myActiveCount}
               </div>
-              <div className="text-xs text-[#6E7B76] mt-0.5">Open in {resident.flat}</div>
             </div>
             <div className="p-4 sm:p-5">
-              <div className="text-xs text-[#6E7B76]">Needs your verification</div>
+              <div className="text-xs text-[#6E7B76]">Needs verify</div>
               <div
                 className={`text-2xl font-display font-semibold mt-1 tabular-nums ${
                   pendingVerification.length > 0 ? 'text-[#B45309]' : 'text-[#141C19]'
@@ -251,21 +246,18 @@ export function ResidentWorkspace({
               >
                 {pendingVerification.length}
               </div>
-              <div className="text-xs text-[#6E7B76] mt-0.5">Confirm or reopen</div>
             </div>
             <div className="p-4 sm:p-5">
-              <div className="text-xs text-[#6E7B76]">Verified resolved</div>
+              <div className="text-xs text-[#6E7B76]">Verified closed</div>
               <div className="text-2xl font-display font-semibold text-[#0F5C4D] mt-1 tabular-nums">
                 {myVerifiedCount}
               </div>
-              <div className="text-xs text-[#6E7B76] mt-0.5">Closed with your sign-off</div>
             </div>
             <div className="p-4 sm:p-5">
-              <div className="text-xs text-[#6E7B76]">Common-area tracker</div>
+              <div className="text-xs text-[#6E7B76]">Common area</div>
               <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
                 {commonAreaCount}
               </div>
-              <div className="text-xs text-[#6E7B76] mt-0.5">Shared society tickets</div>
             </div>
           </div>
 

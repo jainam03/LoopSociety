@@ -44,6 +44,7 @@ import { CommitteeWorkspace, type CommitteeTab } from './components/committee/Co
 import { OperationsWorkspace, type OperationsTab } from './components/operations/OperationsWorkspace';
 import { IssueDetailDrawer } from './components/shared/IssueDetailDrawer';
 import { ReportIssueModal } from './components/shared/ReportIssueModal';
+import { LandingPage } from './components/landing/LandingPage';
 import { Modal } from './components/ui/Modal';
 
 export default function App() {
@@ -67,6 +68,9 @@ export default function App() {
   const [residentTab, setResidentTab] = useState<ResidentTab>('issues');
   const [committeeTab, setCommitteeTab] = useState<CommitteeTab>('overview');
   const [operationsTab, setOperationsTab] = useState<OperationsTab>('tasks');
+
+  // Landing view
+  const [showLanding, setShowLanding] = useState(true);
 
   // UI overlays
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
@@ -167,6 +171,24 @@ export default function App() {
     setRole(nextRole);
     setMobileMenuOpen(false);
     setSelectedIssueId(null);
+  };
+
+  const handleEnterWorkspace = (
+    nextRole: UserRole,
+    options?: { committeeTab?: CommitteeTab; issueId?: string }
+  ) => {
+    setRole(nextRole);
+    if (nextRole === 'committee' && options?.committeeTab) {
+      setCommitteeTab(options.committeeTab);
+    }
+    if (options?.issueId) {
+      if (nextRole === 'resident') setResidentTab('issues');
+      setSelectedIssueId(options.issueId);
+    } else {
+      setSelectedIssueId(null);
+    }
+    setShowLanding(false);
+    window.scrollTo({ top: 0 });
   };
 
   // --- Workflow Mutations ---
@@ -998,22 +1020,31 @@ export default function App() {
     <div className="flex flex-col h-full">
       {/* Brand Wordmark */}
       <div className="px-5 py-5 border-b border-[#E2E8E5]">
-        <div className="font-display text-xl font-bold tracking-tight text-[#141C19]">
-          LoopSociety
-        </div>
-        <p className="text-[11px] text-[#6E7B76] mt-0.5 leading-snug">
-          From reporting an issue to getting it resolved.
-        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setSelectedIssueId(null);
+            setShowLanding(true);
+            window.scrollTo({ top: 0 });
+          }}
+          className="text-left group w-full"
+          title="Back to landing page"
+        >
+          <div className="font-display text-xl font-bold tracking-tight text-[#141C19] group-hover:text-[#0F5C4D] transition-colors">
+            LoopSociety
+          </div>
+        </button>
       </div>
 
       {/* Role Switcher */}
-      <div className="px-4 py-4 border-b border-[#E2E8E5] space-y-2">
-        <div className="px-1 text-[11px] font-medium text-[#6E7B76]">Demo workspace</div>
-        <div className="grid grid-cols-1 gap-1">
+      <div className="px-3 py-3 border-b border-[#E2E8E5] space-y-1.5">
+        <div className="px-2 text-[11px] font-medium text-[#6E7B76]">Workspace</div>
+        <div className="grid grid-cols-1 gap-0.5">
           {[
-            { id: 'committee' as UserRole, label: 'Committee Member', sub: 'Secretary · Overview & triage', icon: Users },
-            { id: 'resident' as UserRole, label: 'Resident', sub: 'Wing B-702 · Report & verify', icon: Home },
-            { id: 'operations' as UserRole, label: 'Security / Operations', sub: 'Mobile tasks & gate scan', icon: Wrench },
+            { id: 'committee' as UserRole, label: 'Committee', icon: Users },
+            { id: 'resident' as UserRole, label: 'Resident', icon: Home },
+            { id: 'operations' as UserRole, label: 'Operations & Security', icon: Wrench },
           ].map((item) => {
             const Icon = item.icon;
             const active = role === item.id;
@@ -1022,23 +1053,14 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => switchRole(item.id)}
-                className={`w-full text-left px-3 py-2 rounded-md transition-colors flex items-center gap-2.5 ${
+                className={`w-full text-left px-2.5 py-2 rounded-md transition-colors flex items-center gap-2.5 ${
                   active
                     ? 'bg-[#0F5C4D] text-white'
                     : 'text-[#141C19] hover:bg-[#EFF3F1]'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0 opacity-90" />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium leading-tight truncate">{item.label}</div>
-                  <div
-                    className={`text-[10px] leading-tight truncate mt-0.5 ${
-                      active ? 'text-white/80' : 'text-[#6E7B76]'
-                    }`}
-                  >
-                    {item.sub}
-                  </div>
-                </div>
+                <span className="text-xs font-medium leading-tight truncate">{item.label}</span>
               </button>
             );
           })}
@@ -1113,6 +1135,15 @@ export default function App() {
     </div>
   );
 
+  if (showLanding) {
+    return (
+      <LandingPage
+        issues={issues}
+        onEnterWorkspace={handleEnterWorkspace}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex bg-[#F6F8F7] text-[#141C19]">
       {/* Desktop Sidebar */}
@@ -1158,9 +1189,17 @@ export default function App() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <span className="font-display font-bold text-base text-[#141C19] whitespace-nowrap">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedIssueId(null);
+                setShowLanding(true);
+                window.scrollTo({ top: 0 });
+              }}
+              className="font-display font-bold text-base text-[#141C19] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
+            >
               LoopSociety
-            </span>
+            </button>
           </div>
           <span className="text-xs font-medium text-[#0F5C4D] capitalize whitespace-nowrap">
             {role === 'operations' ? 'Ops & Security' : role}

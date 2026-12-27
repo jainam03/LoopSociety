@@ -229,21 +229,21 @@ export function CommitteeWorkspace({
       {activeTab !== 'intake' && (
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E2E8E5]">
           <div>
-            <p className="text-xs text-[#6E7B76] mb-1">
-              SocietySignal · Silver Oak Residency · Powai, Mumbai
+            <p className="text-xs text-[#6E7B76] mb-0.5">
+              Silver Oak Residency
             </p>
             <h1 className="text-2xl font-semibold text-[#141C19] tracking-tight">
               {activeTab === 'overview'
-                ? 'Operations command'
+                ? 'Overview'
                 : activeTab === 'incidents'
-                  ? 'Incidents & approval queue'
+                  ? 'Incidents'
                   : activeTab === 'issues'
-                    ? 'All society issues'
+                    ? 'All issues'
                     : activeTab === 'escalations'
-                      ? 'Escalation queue'
+                      ? 'Escalations'
                       : activeTab === 'insights'
-                        ? 'Society insights & accountability'
-                        : 'Consolidated activity timeline'}
+                        ? 'Insights'
+                        : 'Activity log'}
             </h1>
           </div>
           <div className="text-xs text-[#6E7B76] flex items-center gap-3 tabular-nums">
@@ -297,36 +297,32 @@ export function CommitteeWorkspace({
       {/* OVERVIEW TAB */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          {/* SocietySignal Intake & Incident Summary Bar */}
-          <div className="p-4 sm:p-5 rounded-lg bg-[#E7F1EE] border border-[#C6DFD7] flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-[#0F5C4D]">
-                SocietySignal · Fragmented message intelligence
-              </div>
-              <p className="text-xs text-[#2B4640]">
-                {incidentSuggestions.length > 0
-                  ? `${incidentSuggestions.length} suggested incident group${incidentSuggestions.length === 1 ? '' : 's'} awaiting committee approval · ${incidents.length} approved incident${incidents.length === 1 ? '' : 's'} · ${intakeMessages.length} simulated WhatsApp message${intakeMessages.length === 1 ? '' : 's'} ingested.`
-                  : `${incidents.length} approved incident${incidents.length === 1 ? '' : 's'} active · ${intakeMessages.length} simulated WhatsApp messages ingested.`}
-              </p>
-            </div>
+          {/* Intake & Incident Summary Strip */}
+          <div className="px-5 py-4 rounded-lg bg-white border border-[#E2E8E5] flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <p className="text-xs text-[#4A5752]">
+              <strong className="font-semibold text-[#141C19]">
+                {incidentSuggestions.length} incident group{incidentSuggestions.length === 1 ? '' : 's'}
+              </strong>{' '}
+              awaiting review · {incidents.length} approved · {intakeMessages.length} simulated messages
+            </p>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => onTabChange('intake')}
-                className="px-3.5 py-2 text-xs font-medium text-[#0F5C4D] bg-white border border-[#C6DFD7] hover:bg-[#F6F8F7] rounded-md whitespace-nowrap"
+                className="px-3 py-1.5 text-xs font-medium text-[#141C19] bg-[#F6F8F7] border border-[#E2E8E5] hover:bg-[#EFF3F1] rounded-md whitespace-nowrap"
               >
-                WhatsApp Intake Simulator
+                WhatsApp intake
               </button>
               <button
                 type="button"
                 onClick={() => onTabChange('incidents')}
-                className="px-3.5 py-2 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0A463A] rounded-md whitespace-nowrap"
+                className="px-3 py-1.5 text-xs font-medium text-white bg-[#0F5C4D] hover:bg-[#0A463A] rounded-md whitespace-nowrap"
               >
-                Review incidents ({incidentSuggestions.length})
+                Review ({incidentSuggestions.length})
               </button>
             </div>
           </div>
-          {/* Actionable KPI Strip (single elevation) */}
+          {/* Actionable KPI Strip */}
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 border border-[#E2E8E5] rounded-lg bg-white divide-y xl:divide-y-0 md:divide-x divide-[#E2E8E5]">
             <button
               type="button"
@@ -339,12 +335,12 @@ export function CommitteeWorkspace({
               }}
               className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
             >
-              <div className="text-xs text-[#6E7B76]">Open complaints</div>
+              <div className="text-xs text-[#6E7B76]">Open</div>
               <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
                 {insights.openIssuesCount}
               </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">
-                {insights.awaitingAssignment} awaiting triage
+              <div className="text-[11px] text-[#6E7B76] mt-0.5 tabular-nums">
+                {insights.awaitingAssignment} unassigned
               </div>
             </button>
             <button
@@ -360,7 +356,7 @@ export function CommitteeWorkspace({
               >
                 {insights.overdueCount}
               </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">
+              <div className="text-[11px] text-[#6E7B76] mt-0.5 tabular-nums">
                 {insights.escalatedCount} escalated
               </div>
             </button>
@@ -376,14 +372,10 @@ export function CommitteeWorkspace({
               className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
             >
               <div className="text-xs text-[#6E7B76]">High priority</div>
-              <div
-                className={`text-2xl font-display font-semibold mt-1 tabular-nums ${
-                  insights.highPriorityOpenCount > 0 ? 'text-[#B45309]' : 'text-[#141C19]'
-                }`}
-              >
+              <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
                 {insights.highPriorityOpenCount}
               </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">High & critical open</div>
+              <div className="text-[11px] text-[#6E7B76] mt-0.5">Open</div>
             </button>
             <button
               type="button"
@@ -402,8 +394,8 @@ export function CommitteeWorkspace({
               >
                 {insights.awaitingVerification}
               </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">
-                {insights.verifiedClosedCount} verified closed
+              <div className="text-[11px] text-[#6E7B76] mt-0.5 tabular-nums">
+                {insights.verifiedClosedCount} closed
               </div>
             </button>
             <button
@@ -414,23 +406,21 @@ export function CommitteeWorkspace({
               }}
               className="p-4 text-left hover:bg-[#F6F8F7] transition-colors"
             >
-              <div className="text-xs text-[#6E7B76]">Recurring issues</div>
+              <div className="text-xs text-[#6E7B76]">Recurring</div>
               <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
                 {recurringAlerts.length}
               </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">
-                Same location clusters
-              </div>
+              <div className="text-[11px] text-[#6E7B76] mt-0.5">Zone clusters</div>
             </button>
             <div className="p-4">
               <div className="text-xs text-[#6E7B76]">Avg resolution</div>
               <div className="text-2xl font-display font-semibold text-[#141C19] mt-1 tabular-nums">
                 {insights.closedSampleCount > 0 ? `${insights.avgResolutionHours}h` : '—'}
               </div>
-              <div className="text-[11px] text-[#6E7B76] mt-0.5">
+              <div className="text-[11px] text-[#6E7B76] mt-0.5 tabular-nums">
                 {insights.closedSampleCount > 0
-                  ? `Across ${insights.closedSampleCount} completed`
-                  : 'No completed data yet'}
+                  ? `${insights.closedSampleCount} closed`
+                  : 'No data'}
               </div>
             </div>
           </div>
@@ -442,10 +432,10 @@ export function CommitteeWorkspace({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-semibold text-[#141C19]">
-                    Verified Resolution Loop breakdown
+                    Resolution loop breakdown
                   </h2>
                   <p className="text-xs text-[#6E7B76] mt-0.5">
-                    Administrative completion is tracked separately from resident-confirmed closure.
+                    Admin completion is tracked separately from resident verification.
                   </p>
                 </div>
                 <button
